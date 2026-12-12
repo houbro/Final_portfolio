@@ -17,16 +17,16 @@ county-health/
 │   ├── collect_ses.R             # downloads official sources -> data/raw/county_ses.csv
 │   ├── etl.R                     # Extract-Transform-Load
 │   └── analysis.R                # shared models, labels, ggplot theme
-├── app/                          # Product 1: Shiny dashboard (self-contained)
+├── app/                          # Shiny dashboard (self-contained)
 │   ├── app.R
 │   ├── analysis.R                # copied here by etl.R
 │   ├── county_shapes.rds         # county polygons for the map (etl.R)
 │   └── clean_data.rds            # copied here by etl.R
-├── slides/                       # Product 2: Quarto revealjs slides
-│   ├── slides.qmd
-│   └── custom.scss
-└── paper/                        # Product 3: R Markdown EDA paper (PDF)
-    └── eda_paper.Rmd
+├── slides/                       
+│   └── slides.html
+│   
+└── paper/                        
+    └── eda_paper.pdf
 ```
 
 ## Reproduce everything
