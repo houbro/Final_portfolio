@@ -1,24 +1,3 @@
-# =============================================================================
-# etl.R — Shared Extract-Transform-Load pipeline for the Final Portfolio
-#
-# Project : Where You Live, How You Fare
-#           Socioeconomic Gradients in Chronic Disease across U.S. Counties
-# Author  : Sz-Tsun Hou
-#
-# Inputs  : data/raw/PLACES_County_GIS_2025_release.csv   (CDC PLACES, 2025 release)
-#           data/raw/county_ses.csv                      (county socioeconomic data,
-#                                                         downloaded from the official
-#                                                         releases by R/collect_ses.R)
-# Outputs : data/clean_data.rds    — list(analysis, quality_checks, missing_log,
-#                                     dictionary, SDI/PCA details, sources)
-#           app/clean_data.rds     — same object, copied so the Shiny app is self-contained
-#           app/county_shapes.rds  — county polygons for the map
-#
-# Run from the project root:  Rscript R/etl.R
-# All three products (Shiny app, Quarto slides, R Markdown paper) read the
-# same .rds file, so every number in the portfolio comes from one pipeline.
-# =============================================================================
-
 suppressPackageStartupMessages({
   library(dplyr)
   library(readr)

@@ -1,10 +1,3 @@
-# =============================================================================
-# analysis.R — Shared models, labels and plot theme
-#
-# Sourced by the paper (.Rmd), the slides (.qmd) and the Shiny app so that all
-# three products report identical numbers. No data are modified here.
-# =============================================================================
-
 suppressPackageStartupMessages({
   library(dplyr)
   library(tidyr)
