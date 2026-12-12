@@ -51,9 +51,9 @@ tinytex::install_tinytex()   # only if you have no LaTeX for the PDF
 source("R/etl.R")
 
 # 2. Paper (PDF)
-rmarkdown::render("paper/eda_paper.Rmd")
 
-# 3. Slides (HTML), from the terminal:  quarto render slides/slides.qmd
+
+# 3. Slides (HTML)
 
 # 4. Dashboard
 shiny::runApp("app")
