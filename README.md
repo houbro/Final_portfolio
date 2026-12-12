@@ -52,7 +52,6 @@ source("R/etl.R")
 
 # 2. Paper (PDF)
 
-
 # 3. Slides (HTML)
 
 # 4. Dashboard
