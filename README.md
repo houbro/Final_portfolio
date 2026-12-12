@@ -1,15 +1,16 @@
 # Socioeconomic Gradients in Chronic Disease across U.S. Counties
-STAT 440 Final Portfolio  Sz-Tsun Hou
+
+STAT 440 Final Portfolio Sz-Tsun Hou
 
 ## Deliverables
 
 - **Slides:** [View presentation](https://houbro.github.io/Final_portfolio/slides/slides.html)
 - **Paper:** [eda_paper.pdf](paper/eda_paper.pdf)
-- **Dashboard:** see `app/` (run with `shiny::runApp("app")`)
+- **Dashboard:** [Open the app](https://nathaniel123.shinyapps.io/county-health/) or see `app/` (run with `shiny::runApp("app")`)
 
 ## Folder structure
 
-```
+```         
 county-health/
 ├── data/
 │   ├── raw/
@@ -39,7 +40,7 @@ county-health/
 
 Open the project root as the working directory in RStudio, then:
 
-```r
+``` r
 # 0. Packages (one time)
 install.packages(c("tidyverse", "broom", "shiny", "bslib", "plotly", "leaflet",
                    "DT", "randomForest", "kableExtra", "patchwork", "maps", "sf", "sandwich", "lmtest",
@@ -63,6 +64,3 @@ source("R/etl.R")
 # 4. Dashboard
 shiny::runApp("app")
 ```
-
-
-
