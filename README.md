@@ -1,6 +1,12 @@
 # Socioeconomic Gradients in Chronic Disease across U.S. Counties
 STAT 440 Final Portfolio  Sz-Tsun Hou
 
+## Deliverables
+
+- **Slides:** [View presentation](https://houbro.github.io/Final_portfolio/slides/slides.html)
+- **Paper:** [eda_paper.pdf](paper/eda_paper.pdf)
+- **Dashboard:** see `app/` (run with `shiny::runApp("app")`)
+
 ## Folder structure
 
 ```
