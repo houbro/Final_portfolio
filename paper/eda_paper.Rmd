@@ -1,0 +1,381 @@
+---
+title: "Socioeconomic Gradients in Chronic Disease across U.S. Counties"
+author: "Sz-Tsun Hou"
+date: "`r paste0(month.name[as.integer(format(Sys.Date(), '%m'))], ' ', as.integer(format(Sys.Date(), '%d')), ', ', format(Sys.Date(), '%Y'))`"  # month.name: English regardless of system locale
+output:
+  pdf_document:
+    number_sections: true
+    fig_caption: true
+    toc: false
+geometry: margin=0.8in
+fontsize: 11pt
+colorlinks: true  # show clickable cross-references and URLs in blue
+linkcolor: blue
+urlcolor: blue
+header-includes:
+  - \usepackage{float}
+  - \floatplacement{figure}{!htbp}
+  - \usepackage{booktabs}
+  - \usepackage{caption}  # figure links land on the figure, not below it at the caption
+  - \usepackage{titling}
+  - \setlength{\droptitle}{-4em}
+  - \setlength{\textfloatsep}{12pt plus 2pt minus 4pt}
+  - \setlength{\intextsep}{10pt plus 2pt minus 2pt}
+  - \setlength{\abovecaptionskip}{4pt}
+  - \usepackage{indentfirst}  # lets the first reference after the heading get the hanging indent
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 6.5, fig.height = 3.4,
+                      out.width = "92%", dpi = 300)
+suppressPackageStartupMessages({
+  library(dplyr); library(tidyr); library(ggplot2); library(knitr)
+  library(kableExtra); library(patchwork); library(scales)
+})
+source("../R/analysis.R")
+
+d   <- readRDS("../data/clean_data.rds")
+a   <- d$analysis
+ms  <- model_sample(a)
+
+metro   <- fit_metro_models(a)
+stdc    <- std_coefs(a, "CDBI")
+rfi     <- rf_importance(a, "CDBI")
+food    <- food_models(a, "DIABETES")
+devm    <- deviance_model(a)
+
+fmt  <- function(x, k = 2) formatC(x, format = "f", digits = k)
+pct  <- function(x, k = 1) paste0(fmt(x, k), "%")
+r_sdi <- cor(ms$SDI, ms$CDBI)
+r_dep <- cor(ms$SDI, ms$DEPRESSION)
+r_mh  <- cor(ms$SDI, ms$MHLTH)       # frequent mental distress (not a diagnosis)
+r_pi  <- cor(ms$PovertyRate, ms$logIncome)
+r_oth <- sapply(c("DIABETES", "OBESITY", "CHD", "BPHIGH", "STROKE", "COPD"),
+                function(v) cor(ms$SDI, ms[[v]]))
+cor_pf <- with(filter(ms, HasSocialNeeds), cor(PovertyRate, FOODINSECU))
+
+q <- ms |> group_by(IncomeQuintile) |>
+  summarise(DIABETES = mean(DIABETES), OBESITY = mean(OBESITY), CHD = mean(CHD),
+            DEPRESSION = mean(DEPRESSION))
+nm <- metro |> filter(term == "Nonmetropolitan")
+nm_get <- function(y, m) nm |> filter(outcome == y, model == m)
+fc <- food$coefs
+fc_get <- function(t, m) fc |> filter(term == t, model == m)
+pfmt <- function(p) if (p < 0.001) "< 0.001" else paste("=", fmt(p, 3))
+
+sens  <- sensitivity_checks(a, extended = TRUE)
+sens_get <- function(s, v) sens[[v]][sens$Sample == s]
+food_div <- food_models(a, "DIABETES", division = TRUE)$coefs
+fd_get <- function(t, m) food_div |> filter(term == t, model == m)
+# Q2 among counties with at least 20,000 residents (less smoothing by PLACES)
+big_a  <- a |> mutate(InModel = InModel & TotalPopulation >= 20000)
+big    <- fit_metro_models(big_a) |> filter(term == "Nonmetropolitan")
+big_get <- function(y, m) big |> filter(outcome == y, model == m)
+big_n  <- sum(big_a$InModel)
+big_nm <- sum(big_a$InModel & big_a$MetroStatus == "Nonmetropolitan")
+mor   <- moran_knn(devm$data$residual, devm$data$lon, devm$data$lat)
+small <- a |> filter(SmallPop, HasHealthData)
+inc   <- a |> filter(HasHealthData, !CompleteSES, !SmallPop)
+chd2  <- nm_get("CHD", "+ SES, age & division")
+nfmt  <- function(x) format(x, big.mark = ",")
+sc    <- function(t) fmt(stdc$estimate[stdc$term == t])   # standardised coefficient
+dv    <- devm$data |> arrange(residual)
+dv_top <- bind_rows(head(dv, 8) |> mutate(Group = "Healthier than predicted"),
+                    tail(dv, 8) |> arrange(desc(residual)) |> mutate(Group = "Sicker than predicted"))
+# The Q4 text names these counties; stop knitting if the data no longer agree
+stopifnot(c("Todd County, SD", "Mellette County, SD", "Oglala Lakota County, SD", "Sioux County, ND",
+            "Kusilvak Census Area, AK", "Madison Parish, LA", "East Carroll Parish, LA") %in%
+            dv_top$County[dv_top$Group == "Sicker than predicted"])
+no_sn <- setdiff(unique(ms$StateAbbr), unique(ms$StateAbbr[ms$HasSocialNeeds]))
+```
+
+# Brief Summary {.unnumbered}
+
+**Questions.** This paper asks four questions about U.S. counties. How strongly are socioeconomic conditions tied to chronic disease? Does the rural health penalty remain once those conditions are accounted for? How much of the link between poverty and diabetes overlaps with food insecurity? Which counties are healthier or sicker than their circumstances predict?
+
+**Data.** County-level, age-adjusted prevalence estimates for `r length(outcome_labels) - 1` chronic conditions from the 2025 release of PLACES, published by the Centers for Disease Control and Prevention (CDC), were joined by Federal Information Processing Standards (FIPS) county code to socioeconomic and demographic data for all `r nfmt(nrow(a))` U.S. counties. The socioeconomic data come from the original files of the Census Bureau (American Community Survey [ACS] 2020–2024, Small Area Income and Poverty Estimates [SAIPE] and Small Area Health Insurance Estimates [SAHIE] 2024, Population Estimates 2025), the Bureau of Labor Statistics (BLS), the National Oceanic and Atmospheric Administration (NOAA) and the Office of Management and Budget (OMB). `r nfmt(nrow(ms))` counties in `r n_distinct(ms$StateAbbr) - ("DC" %in% ms$StateAbbr)` states and the District of Columbia form the modelling sample.
+
+**Methods.** A reproducible pipeline downloads all but two source files, records every file's URL, and verifies the merged table against `r nrow(d$quality_checks)` automated data-quality rules (`R/collect_ses.R`, `R/etl.R`). Two indices were engineered: a Socioeconomic Disadvantage Index (SDI, first principal component of five indicators) and a Chronic Disease Burden Index (CDBI). The main models are nested linear regressions with Census-division fixed effects and state-clustered standard errors. Standardised coefficients and a random forest compare the predictors, and model residuals identify counties that are healthier or sicker than predicted. Sensitivity checks vary the sample (including a large-county subsample), weight counties by population, leave out each Census region in turn and drop broadband from the controls.
+
+**Main findings.** (1) The SDI alone correlates `r fmt(r_sdi)` with chronic disease burden; diabetes prevalence falls from `r pct(q$DIABETES[1])` in the poorest income quintile to `r pct(q$DIABETES[5])` in the richest. (2) In the PLACES estimates, rural counties look sicker, but with socioeconomic conditions, age structure and Census division held constant the gaps shrink to near zero and the diabetes gap reverses (`r fmt(nm_get("DIABETES","+ SES, age & division")$estimate)` points, or `r fmt(nm_get("DIABETES","+ SES & age")$estimate)` without division); the same holds among counties with at least 20,000 residents. (3) In the `r nfmt(food$n)` counties with social-needs data, adding food insecurity raises the explained variance in diabetes from `r fmt(food$r2[1])` to `r fmt(food$r2[2])` and reduces the poverty coefficient from `r fmt(fc_get("PovertyRate","Without social needs")$estimate)` to `r fmt(fc_get("PovertyRate","With social needs")$estimate)`. Both measures are estimated from overlapping county data, so this shows overlap rather than a proven pathway. (4) Diagnosed depression is the exception: its gradient is much weaker (*r* = `r fmt(r_dep)` with the SDI, versus `r fmt(min(r_oth))`–`r fmt(max(r_oth))` for the other six conditions), although frequent mental distress follows disadvantage closely (*r* = `r fmt(r_mh)`).
+
+# Introduction
+
+## Background
+
+Chronic diseases such as diabetes, heart disease and obesity are among the main causes of death and health-care spending in the United States. Public-health research argues that these conditions are shaped less by individual choices than by the "causes of the causes": income, education, and the conditions in which people live (Braveman & Gottlieb, 2014). The CDC's PLACES project publishes model-based prevalence estimates for nearly every U.S. county, which allows these patterns to be studied across places.
+
+## Motivation
+
+Health resources are allocated geographically, to counties, health departments and rural hospitals. Two explanations of *why* some places are sicker are easily confused: place itself (rurality, region) and the economic conditions of the people who live there. Separating the two matters for policy. If economic conditions account for the rural excess in prevalence, prevention efforts aimed at economic disadvantage may reach more of the people at risk than efforts aimed at rurality alone.
+
+## Research objectives
+
+1.  **Q1: Gradient.** How strongly are county socioeconomic conditions associated with chronic disease, and which factors matter most?
+2.  **Q2: Rural penalty.** Does the rural–urban difference persist after accounting for socioeconomic conditions and age structure?
+3.  **Q3: Food insecurity.** How much of the association between poverty and diabetes overlaps with food insecurity?
+4.  **Q4: Outliers.** Which counties are much healthier, or much sicker, than their socioeconomic profile predicts?
+
+# Data
+
+## Data sources
+
+```{r tab-sources}
+tibble(
+  Dataset = c("CDC PLACES: County Data (GIS Friendly Format), 2025 release",
+              "County socioeconomic table, built by R/collect_ses.R from the agencies' bulk files"),
+  `Unit / size` = c(sprintf("%s counties x 167 columns", nfmt(nrow(a))),
+                    "3,144 counties x 25 columns"),
+  `Key variables` = c("Age-adjusted prevalence and 95% CI for 40 measures; population; centroid",
+                      "Income, poverty, education, insurance, broadband, age, unemployment, climate, metro status, region (ACS 2020-24, SAIPE 2024, SAHIE 2024, Population Estimates V2025, BLS LAUS, NOAA nClimDiv, OMB 2023)")
+) |>
+  kable(format = "latex", booktabs = TRUE, label = "sources",
+        caption = "Data sources joined by five-digit county FIPS code") |>
+  kable_styling(latex_options = c("hold_position"), font_size = 9) |>
+  column_spec(1, width = "4.6cm") |> column_spec(2, width = "3.2cm") |>
+  column_spec(3, width = "6.4cm")
+```
+
+## Collection methods
+
+PLACES estimates are not direct survey counts. The CDC fits multilevel regression and poststratification models to the Behavioral Risk Factor Surveillance System (BRFSS), a telephone survey of adults, and applies them to Census population counts (CDC, 2025a; Greenlund et al., 2022; Zhang et al., 2014); most 2025 measures use 2023 BRFSS data. In a validation against a Missouri county survey, estimates from this method correlated positively but unevenly with direct estimates (0.28 for obesity, 0.51 for diabetes, 0.69 for COPD; Zhang et al., 2015). For counties with few survey responses, however, the estimates lean on the model's covariates. The socioeconomic table is built by `R/collect_ses.R`, which downloads the agencies' bulk files and computes every variable; only the two BLS files were saved by hand, because bls.gov blocks scripted downloads. The sources (\autoref{tab:sources}) are: income, education, housing and broadband from the ACS 2020–2024 five-year summary file (U.S. Census Bureau, 2025a); poverty from SAIPE 2024 (U.S. Census Bureau, 2025c); the uninsured rate under 65 from SAHIE 2024 (U.S. Census Bureau, 2025b); age shares from the Vintage 2025 population estimates (U.S. Census Bureau, 2026); unemployment from the BLS Local Area Unemployment Statistics (LAUS; U.S. Bureau of Labor Statistics [BLS], 2026); 1991–2020 climate normals from NOAA nClimDiv (National Centers for Environmental Information [NCEI], 2026); and metro status from the 2023 OMB delineation (OMB, 2023). A provenance table records each of the `r nrow(d$sources)` source files with its URL.
+
+## Variables
+
+The outcomes are age-adjusted prevalences (%) of diabetes, obesity, coronary heart disease (CHD), high blood pressure, stroke, COPD and depression. Age adjustment matters because counties differ in age structure. Socioeconomic predictors are the poverty rate, log median household income, the share of adults with a bachelor's degree, the uninsured rate and broadband access; the share aged 65+ controls for age structure. `MetroStatus` (metropolitan, micropolitan, non-metropolitan) and Census division serve as geographic factors.
+
+## Data limitations
+
+- **Missing states.** PLACES has no 2023-BRFSS estimates for Kentucky and Pennsylvania (`r sum(!a$HasHealthData)` counties), and social-needs measures are additionally missing for nine more states, leaving `r nfmt(food$n)` counties for Q3. The missingness is by state, not at random.
+- **Suppressed values.** Some very small counties have unpublished estimates (e.g., Kalawao, HI, population 81, has no poverty or insurance estimate). These are left missing, never imputed.
+- **Time.** Health data refer to 2022–2023; the socioeconomic data refer to 2020–2025 (ACS five-year window, 2024 model-based poverty and insurance, 2025 population and unemployment).
+- **Model-based outcomes.** PLACES's small-area model uses individual age, sex, race/ethnicity and education and the county share of adults below 150% of the poverty line (CDC, 2025b), so part of every socioeconomic gradient is built into the estimates (see Discussion).
+- **Ecological design.** County associations do not imply that the same holds for individuals (Robinson, 1950).
+
+# Methods
+
+## ETL methods
+
+*Extract.* `R/collect_ses.R` reads the source files with `data.table` and `readxl`: ACS tables are pipe-delimited, SAIPE is fixed-width text, SAHIE and the population estimates are CSV, and the OMB and BLS files are Excel. The PLACES CSV and the socioeconomic table are then read with `readr` (Wickham et al., 2019) in R (R Core Team, `r R.version$year`). *Transform.* ACS annotation codes stored as large negative numbers (e.g., `-666666666`, "estimate not available") were set to missing. Rates were computed from counts (e.g., bachelor's rate = sum of the four degree cells / population 25+). Census region and division were derived from the state. In PLACES, population fields stored as text (`"14,369"`) were parsed, `"(lo, hi)"` confidence-interval strings and the WKT centroid were split into numbers, and one inconsistently named column was renamed. FIPS codes were zero-padded to five characters, and every PLACES county matched on the join. *Load.* The result is saved once as `clean_data.rds`, which the paper, slides and dashboard all read.
+
+The merged table is verified against explicit rules, and the pipeline stops if any rule fails (\autoref{tab:checks}); all passed. Values the agencies do not publish are left missing (`r paste(sprintf("%s: %d", d$missing_log$Variable, d$missing_log$Missing), collapse = "; ")` counties). The climate gaps are Connecticut's planning regions, which nClimDiv does not cover. The model sample keeps counties with chronic-disease estimates, all five socioeconomic predictors, the share aged 65+ and at least 1,000 residents. The `r nrow(small)` smaller counties with estimates were excluded: few local survey responses inform them, so their PLACES estimates mostly reflect the estimation model.`r if (nrow(inc)) paste0(" ", paste(inc$County, collapse = " and "), if (nrow(inc) == 1) " was" else " were", " also excluded because one predictor is unpublished.") else ""`
+
+```{r tab-checks}
+d$quality_checks |>
+  mutate(Result = ifelse(Failures == 0, "Passed", "Failed")) |>
+  kable(format = "latex", booktabs = TRUE, linesep = "", label = "checks",
+        caption = sprintf("Automated data-quality checks on the merged table (%s counties)", nfmt(nrow(a)))) |>
+  kable_styling(latex_options = "hold_position", font_size = 9)
+```
+
+## Feature engineering
+
+The **SDI** is the first principal component of the standardised poverty rate, log income, bachelor's rate, uninsured rate and broadband rate. It explains `r pct(100 * d$sdi_varexp, 0)` of their joint variance and is oriented so that higher values mean more disadvantage (loadings: `r paste(sprintf("%s %s", c("poverty","income","bachelor","uninsured","broadband"), fmt(d$sdi_loadings)), collapse = "; ")`). The **CDBI** is the mean z-score of six conditions (diabetes, obesity, CHD, high blood pressure, stroke, COPD), with z-scores taken against all U.S. counties in PLACES, so that a CDBI of 1 means one standard deviation above the national county average. Income was log-transformed, and income quintiles were created for descriptive comparisons.
+
+## Statistical methods
+
+All models are ordinary least squares on the county as the unit of analysis, with every county weighted equally. Neighbouring counties share unmeasured conditions, so their errors are not independent: the Q4 residuals show clear spatial clustering (Moran, 1950; Moran's *I* = `r fmt(mor$I)` over each county's `r mor$k` nearest neighbours, permutation *p* $\le$ `r fmt(mor$p, 3)`). All confidence intervals and *p*-values therefore use cluster-robust standard errors by state (`r n_distinct(ms$StateAbbr)` clusters; Zeileis et al., 2020). To compare predictors measured in different units, the outcome and predictors were standardised. The headline estimates were re-estimated under alternative samples and specifications (Section 4.5).
+
+## Modelling techniques
+
+For Q2, three nested models were fitted for each outcome: M0 with metro status only; M1 adding the six socioeconomic and age controls; and M2 adding Census-division fixed effects to absorb broad regional differences. For Q1, the standardised M2 model for the CDBI is compared with a random forest (500 trees; Liaw & Wiener, 2002), a non-linear check on the ranking that uses permutation importance and out-of-bag $R^2$. For Q3, the M1 diabetes model was compared with and without food insecurity and lack of transportation on the same counties; as a check, the comparison was repeated with division fixed effects (M2). For Q4, the CDBI was regressed on SDI, age 65+, metro status and division; the residuals identify counties whose burden is far from expectation.
+
+# Results
+
+## Q1: A steep socioeconomic gradient
+
+```{r fig-sdi, fig.height = 2.4, fig.cap = "County chronic disease burden rises steadily with socioeconomic disadvantage. Each point is a county; the line is a linear fit."}
+ggplot(ms, aes(SDI, CDBI)) +
+  geom_point(aes(colour = MetroStatus), alpha = 0.4, size = 0.6) +
+  geom_smooth(method = "lm", se = TRUE, colour = "grey20", linewidth = 0.7) +
+  scale_colour_manual(values = metro_colors, name = NULL) +
+  labs(x = "Socioeconomic Disadvantage Index (higher = more disadvantaged)",
+       y = "Disease burden (CDBI)",
+       subtitle = sprintf("r = %s, n = %s counties", fmt(r_sdi), nfmt(nrow(ms)))) +
+  theme_portfolio(10) +
+  theme(plot.title.position = "panel")  # keep the subtitle clear of the y-axis title
+```
+
+The SDI correlates `r fmt(r_sdi)` with the CDBI (\autoref{fig:fig-sdi}). The gradient is visible for single conditions too: moving from the poorest to the richest income quintile (quintiles of all U.S. counties), diabetes falls from `r pct(q$DIABETES[1])` to `r pct(q$DIABETES[5])`, obesity from `r pct(q$OBESITY[1])` to `r pct(q$OBESITY[5])`, and CHD from `r pct(q$CHD[1])` to `r pct(q$CHD[5])`. \autoref{tab:importance} ranks the individual factors; the linear model explains `r pct(100 * stdc$r2[1], 0)` of the variation in the CDBI. In this model, poverty (`r sc("PovertyRate")`), log income (`r sc("logIncome")`) and education (`r sc("BachelorRate")`) have the three largest standardised coefficients. The uninsured rate (`r sc("UninsuredRate")`) adds little once they are included. The confidence intervals of the top three overlap and the three indicators are correlated, so the data do not establish an order among them. The share aged 65+ has a negative coefficient (`r sc("Age65Plus")`). The outcomes are already age-adjusted, so this does not mean that older people are healthier. It more likely reflects other ways in which older counties differ, such as retirement migration. The random forest, which allows non-linear effects, also places education and poverty among its top three but ranks age structure second, with an out-of-bag $R^2$ of `r fmt(rfi$oob_r2[1])`. Permutation importance divides credit unevenly among correlated predictors, so this ranking is also only indicative.
+
+```{r tab-importance}
+stdc |>
+  select(term, label, estimate, conf.low, conf.high) |>
+  left_join(rfi |> mutate(`RF rank` = row_number()) |> select(term, `RF rank`), by = "term") |>
+  transmute(Predictor = label,
+            `Std. coef.` = fmt(estimate),
+            `95% CI` = sprintf("[%s, %s]", fmt(conf.low), fmt(conf.high)),
+            `RF rank` = `RF rank`) |>
+  kable(format = "latex", booktabs = TRUE, linesep = "", label = "importance",
+        caption = sprintf("Standardised OLS coefficients for the Chronic Disease Burden Index (with metro status and division fixed effects), and random-forest importance rank (metro status, not shown, ranks %d of %d)", which(rfi$term == "MetroStatus"), nrow(rfi))) |>
+  kable_styling(latex_options = "hold_position", font_size = 9)
+```
+
+## Q2: The rural gap largely overlaps with the socioeconomic gap
+
+```{r fig-rural, fig.height = 2.3, fig.cap = "Difference between non-metropolitan and metropolitan counties (percentage points, 95% CI). Grey: no controls; orange: + SES and age; blue: + Census division. Axis scales differ by panel."}
+nm |>
+  mutate(outcome_label = factor(outcome_label, levels = outcome_labels[c("DIABETES", "OBESITY", "CHD", "DEPRESSION")])) |>
+  ggplot(aes(estimate, model, colour = model)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high), size = 0.3) +
+  facet_wrap(~ outcome_label, nrow = 1, scales = "free_x") +
+  scale_colour_manual(values = c("#999999", "#E69F00", "#0072B2"), guide = "none") +
+  scale_y_discrete(limits = rev) +
+  labs(x = "Non-metro minus metro (percentage points)", y = NULL) +
+  theme_portfolio(9)
+```
+
+Without controls, non-metropolitan counties have higher prevalence of each of the four conditions examined, although for depression the raw gap is not statistically significant (*p* `r pfmt(nm_get("DEPRESSION","Unadjusted")$p.value)`). For example, obesity is `r fmt(nm_get("OBESITY","Unadjusted")$estimate)` points higher and CHD is `r fmt(nm_get("CHD","Unadjusted")$estimate)` points higher (\autoref{fig:fig-rural}). Once socioeconomic conditions, age structure and division are added, the obesity and depression gaps become small and are not statistically significant (the depression estimate is imprecise). The CHD gap shrinks by `r pct(100 * (1 - chd2$estimate / nm_get("CHD","Unadjusted")$estimate), 0)`, to `r fmt(chd2$estimate)` points; it remains statistically significant (*p* `r pfmt(chd2$p.value)`) but is small. The diabetes gap reverses sign (`r fmt(nm_get("DIABETES","+ SES, age & division")$estimate)` points, *p* `r pfmt(nm_get("DIABETES","+ SES, age & division")$p.value)`; `r fmt(nm_get("DIABETES","+ SES & age")$estimate)` points without division): among counties with the same economic profile, age structure and division, rural ones are slightly better off for diabetes. Rural location may itself shape income, education and insurance, so the controls can absorb part of the effect of place. The result therefore shows that, in the PLACES estimates, the rural gap and the socioeconomic gap largely overlap, not that place has no effect. Socioeconomic and age controls lift $R^2$ for CHD from `r fmt(nm_get("CHD","Unadjusted")$r2)` to `r fmt(nm_get("CHD","+ SES & age")$r2)`.
+
+The estimation method could produce part of this overlap. PLACES pulls the estimates for counties with few survey responses toward a prediction from its covariates, and most non-metropolitan counties are small. Two checks in \autoref{tab:sens} address this in part. Among the `r nfmt(big_n)` counties with at least 20,000 residents (`r big_nm` of them non-metropolitan), the adjusted diabetes gap is `r fmt(big_get("DIABETES","+ SES, age & division")$estimate)` points and the CHD gap `r fmt(big_get("CHD","+ SES, age & division")$estimate)` points, close to the main estimates. Broadband access is partly a marker of rurality, so controlling for it could absorb the rural gap; without it, the diabetes gap is `r fmt(sens_get("Without broadband", "Non-metro diabetes gap"))` points. These checks reduce the concern but do not remove it, because counties of 20,000 people still have few survey respondents. One result differs in the larger counties: non-metropolitan depression prevalence is `r fmt(big_get("DEPRESSION","Unadjusted")$estimate)` points higher before adjustment (*p* `r pfmt(big_get("DEPRESSION","Unadjusted")$p.value)`), against a non-significant gap in the main sample, and `r fmt(big_get("DEPRESSION","+ SES, age & division")$estimate)` points after adjustment (*p* `r pfmt(big_get("DEPRESSION","+ SES, age & division")$p.value)`).
+
+## Q3: Food insecurity and the poverty–diabetes link
+
+```{r fig-food, fig.height = 2.0, fig.cap = "Diabetes model coefficients with 95% CI, before and after adding health-related social needs (same counties). Both models also control for log income, the uninsured rate, broadband, age 65+ and metro status; log income is not shown because its scale differs."}
+fc |>
+  mutate(term = recode(term, PovertyRate = "Poverty rate (per pt)",
+                       logIncome = "Log income", BachelorRate = "Bachelor's (per pt)",
+                       FOODINSECU = "Food insecurity (per pt)",
+                       LACKTRPT = "Lack of transport (per pt)"),
+         model = factor(model, levels = c("Without social needs", "With social needs"))) |>
+  filter(term != "Log income") |>
+  ggplot(aes(estimate, term, colour = model)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high),
+                  position = position_dodge(width = 0.5), size = 0.3) +
+  scale_colour_manual(values = c("#999999", "#D55E00"), name = NULL) +
+  labs(x = "Change in diabetes prevalence (percentage points)", y = NULL) +
+  theme_portfolio(9)
+```
+
+Among the `r nfmt(food$n)` counties with social-needs estimates, each additional point of poverty is associated with `r fmt(fc_get("PovertyRate","Without social needs")$estimate)` more points of diabetes prevalence. When food insecurity and lack of transportation are added, the poverty coefficient drops to `r fmt(fc_get("PovertyRate","With social needs")$estimate)` (*p* `r pfmt(fc_get("PovertyRate","With social needs")$p.value)`), while lack of transportation adds little on its own (*p* `r pfmt(fc_get("LACKTRPT","With social needs")$p.value)`). Each point of food insecurity is associated with `r fmt(fc_get("FOODINSECU","With social needs")$estimate)` points of diabetes, and $R^2$ rises from `r fmt(food$r2[1])` to `r fmt(food$r2[2])` (\autoref{fig:fig-food}). With division fixed effects added, the pattern is the same: the poverty coefficient falls from `r fmt(fd_get("PovertyRate","Without social needs")$estimate)` to `r fmt(fd_get("PovertyRate","With social needs")$estimate)`, and food insecurity is associated with `r fmt(fd_get("FOODINSECU","With social needs")$estimate)` points of diabetes. This pattern is consistent with individual-level evidence linking food insecurity to diabetes (Seligman et al., 2010), and with food insecurity as one channel from poverty to diabetes. The design cannot establish mediation, however. Poverty and food insecurity are highly correlated in these counties (*r* = `r fmt(cor_pf)`). The PLACES food-insecurity estimate is also model-based, and its model includes county poverty, so part of this absorption may be mechanical. The bachelor's-degree coefficient also shrinks, from `r fmt(fc_get("BachelorRate","Without social needs")$estimate, 3)` to `r fmt(fc_get("BachelorRate","With social needs")$estimate, 3)`. This suggests that the food-insecurity estimate acts partly as a general summary of county disadvantage rather than as one specific pathway. The `r length(no_sn)` states without social-needs estimates (`r paste(sort(no_sn), collapse = ", ")`) are excluded, so this result describes the remaining states only.
+
+## Q4: Counties that beat, or miss, their odds
+
+```{r fig-map, fig.height = 2.4, fig.cap = "Residual chronic disease burden after accounting for disadvantage, age, metro status and division (contiguous U.S.). Blue = healthier than predicted; orange-red = sicker; values beyond the colour range are shown at its end."}
+states <- map_data("state")
+ggplot() +
+  geom_polygon(data = states, aes(long, lat, group = group),
+               fill = "grey96", colour = "grey75", linewidth = 0.2) +
+  geom_point(data = devm$data |> filter(!StateAbbr %in% c("AK", "HI")),
+             aes(lon, lat, colour = residual), size = 0.45, alpha = 0.9) +
+  scale_colour_gradient2(low = "#0072B2", mid = "grey85", high = "#D55E00",
+                         midpoint = 0, limits = c(-1.2, 1.2), oob = squish,
+                         name = "Residual CDBI") +
+  coord_quickmap() +
+  theme_void(base_size = 9) +
+  theme(legend.position = "right")
+```
+
+The model explains `r pct(100 * devm$r2, 0)` of the variation in the CDBI, but its residuals cluster in space (Moran's *I* = `r fmt(mor$I)`; Section 3.3 and \autoref{fig:fig-map}). \autoref{tab:deviance} lists the eight largest residuals in each direction. Five of the eight counties that do worst relative to expectation have large American Indian or Alaska Native populations: Todd, Mellette and Oglala Lakota (SD; Rosebud and Pine Ridge reservation lands), Sioux (ND; Standing Rock) and Kusilvak (AK). This pattern should be read with caution. PLACES's estimation model includes race and ethnicity, which the SDI does not, so these counties' estimates are driven partly by their population composition. The residuals may also reflect real differences, such as structural barriers or access to Indian Health Service care, but these data cannot separate the two explanations. If the residuals are real, they point to conditions that the SDI does not measure, such as access to care and the effects of past policy, not to anything inherent in these communities. Two Mississippi Delta parishes in Louisiana (Madison and East Carroll) are also on the list. The counties that do better than expected are spread across Alaska, Mississippi, Georgia, Texas, New Mexico and Colorado, with no common pattern.
+
+Small counties dominate both ends of the table. None of the `r nrow(dv_top)` counties has more than `r nfmt(max(dv_top$TotalPopulation))` residents, against a model-sample median of `r nfmt(median(ms$TotalPopulation))`, and the absolute residual falls as population rises (*r* = `r fmt(cor(abs(devm$data$residual), log(devm$data$TotalPopulation)))` with log population). Estimates for small counties are less precise, so part of their extreme residuals is likely noise, and with more precise estimates a different set of counties might head the table. These counties are candidates for local investigation, not a ranking or confirmed outliers.
+
+```{r tab-deviance}
+dv_top |>
+  transmute(Group, County, Population = nfmt(TotalPopulation), SDI = fmt(SDI), `Observed CDBI` = fmt(CDBI),
+            `Expected CDBI` = fmt(expected), Residual = fmt(residual)) |>
+  kable(format = "latex", booktabs = TRUE, label = "deviance",
+        caption = "Largest negative and positive residuals from the disease-burden model") |>
+  kable_styling(latex_options = c("hold_position", "scale_down"), font_size = 9) |>
+  collapse_rows(columns = 1, latex_hline = "major", valign = "middle")
+```
+
+## Robustness
+
+```{r tab-sens}
+sens |>
+  transmute(Sample, n,
+            `Rural diab. gap` = sprintf("%s (p %s)", fmt(`Non-metro diabetes gap`),
+                                               sapply(`Non-metro gap p`, pfmt)),
+            `CDBI: poverty` = fmt(`Poverty std. coef. (CDBI)`),
+            `CDBI: income` = fmt(`Income std. coef. (CDBI)`),
+            `Diab.: poverty` = fmt(`Poverty -> diabetes`),
+            `+ food insec.` = fmt(`... with food insecurity`),
+            `Food insec.` = fmt(`Food insecurity coef.`)) |>
+  kable(format = "latex", booktabs = TRUE, label = "sens",
+        caption = "Headline estimates under alternative samples (state-clustered inference). Rural gap: non-metro minus metro diabetes (pct. points). CDBI: standardised poverty and log-income coefficients. Diab.: diabetes coefficients (pct. points per point), without and with food insecurity.") |>
+  kable_styling(latex_options = c("hold_position", "scale_down"), font_size = 8)
+```
+
+\autoref{tab:sens} re-estimates the headline numbers with the smallest counties put back (`r sens$n[2] - sens$n[1]` with complete data), for the contiguous U.S. only, with counties weighted by population, for counties with at least 20,000 residents only, with each Census region left out in turn, and without broadband among the controls. No single region drives the headline estimates. Weighting by population lets large counties count more than in the equally weighted main models. The rural diabetes gap and the poverty, income and food-insecurity coefficients keep their signs, but several become smaller: the food-insecurity coefficient falls from `r fmt(sens_get("Main sample", "Food insecurity coef."))` to `r fmt(sens_get("Population-weighted", "Food insecurity coef."))`, and the standardised poverty coefficient from `r fmt(sens_get("Main sample", "Poverty std. coef. (CDBI)"))` to `r fmt(sens_get("Population-weighted", "Poverty std. coef. (CDBI)"))`. The non-metropolitan diabetes gap stays negative and significant in every sample (`r fmt(max(sens[["Non-metro diabetes gap"]]))` to `r fmt(min(sens[["Non-metro diabetes gap"]]))` points). The standardised poverty coefficient for the CDBI stays between `r fmt(min(sens[["Poverty std. coef. (CDBI)"]]))` and `r fmt(max(sens[["Poverty std. coef. (CDBI)"]]))`. Adding food insecurity reduces the poverty coefficient for diabetes to about zero everywhere (at most `r fmt(max(sens[["... with food insecurity"]]), 3)`).
+
+# Discussion
+
+## Meaning of results
+
+Among the variables examined, the socioeconomic indicators are the strongest correlates of chronic disease across U.S. counties in the linear model, although the random forest ranks age structure second (\autoref{tab:importance}). A handful of economic and educational indicators, with age and region, account for `r pct(100 * min(nm$r2[nm$outcome %in% c("DIABETES", "CHD") & nm$model != "Unadjusted"]), 0)`–`r pct(100 * max(nm$r2[nm$outcome %in% c("DIABETES", "CHD") & nm$model != "Unadjusted"]), 0)` of the county-level variation in diabetes and CHD (models M1 and M2). The rural health penalty shrinks to near zero or reverses once socioeconomic conditions, age and division are held constant (\autoref{fig:fig-rural}). Depression is a notable exception: its prevalence tracks disadvantage only weakly (*r* = `r fmt(r_dep)`; `r pct(q$DEPRESSION[1])` in the poorest income quintile versus `r pct(q$DEPRESSION[5])` in the richest). The PLACES measure is *diagnosed* depression, however. Diagnosis requires contact with health care, which is likely less common in disadvantaged counties. Frequent mental distress, which does not depend on a diagnosis, follows the SDI closely (*r* = `r fmt(r_mh)`). The weak gradient for depression may therefore partly reflect who gets diagnosed rather than different drivers of mental illness. A second explanation comes from the estimation model. PLACES uses race and ethnicity, and reported depression diagnoses differ by race and ethnicity, so counties with more Black or Hispanic residents, many of them disadvantaged, may receive lower depression estimates. These data cannot separate the two explanations.
+
+## Practical implications
+
+These results concern prevalence only. They suggest that prevention funding which targets "rural" counties by prevalence could miss disadvantaged urban counties, and that adding a measure of economic disadvantage to such targeting would reach both groups. They do not address the other reasons rural health programmes exist, such as travel distance, low patient volume and workforce shortages, so they are not an argument for moving funds away from rural health care. The evidence also leaves out Kentucky and Pennsylvania, including parts of Appalachia, and, for Q3, nine further states, so it may not describe those places. The food-insecurity result suggests that pairing chronic-disease programmes with nutrition-assistance outreach is worth testing. The residual analysis can flag candidate counties to learn from and counties whose needs standard socioeconomic indicators miss, although many flagged counties are small (Section 4.4).
+
+## Limitations
+
+The analysis is cross-sectional and ecological, so it cannot support causal or individual-level conclusions. PLACES's estimation model uses county poverty directly, and individual age, sex, race/ethnicity and education as covariates (CDC, 2025b). When the model is applied to each county's population, the county's demographic and educational make-up can carry into its estimate. Every socioeconomic gradient in this paper, not only the poverty gradient, may therefore be partly built into the outcomes. This is likely to inflate $R^2$ and the coefficients. PLACES also pulls the estimates for counties with few respondents toward its model prediction, which can hide place-specific differences in small, mostly rural counties; the large-county check in \autoref{tab:sens} reduces but does not remove this concern. Income is not in the model, but it is so closely tied to poverty (*r* = `r fmt(r_pi)`) that its gradient cannot rule this out. State-clustered standard errors allow for correlation within states but not across state lines, so the spatial dependence documented above is only partly handled. The socioeconomic inputs are themselves survey estimates (ACS five-year and model-based SAIPE/SAHIE figures), with large margins of error for the smallest counties. Such measurement error tends to bias the predictors' coefficients toward zero. The reported standard errors also reflect the uncertainty in neither the outcomes nor the predictors.
+
+# Conclusion
+
+## Major takeaways
+
+- County disadvantage and chronic disease move together closely (*r* = `r fmt(r_sdi)`); poverty, education and income are the strongest correlates in the linear model, and the data cannot rank them against each other.
+- In the PLACES estimates, the rural excess in diabetes, obesity and CHD largely overlaps with socioeconomic conditions, also among counties with at least 20,000 residents.
+- Adding food insecurity removes most of the poverty–diabetes association. Both measures are estimated from overlapping county data, so this is overlap rather than evidence of a pathway.
+- Diagnosed depression follows the socioeconomic gradient only weakly, unlike frequent mental distress.
+
+## Recommendations
+
+Where chronic-disease prevention funding is targeted by prevalence, add a measure of economic disadvantage rather than relying on rurality alone; test whether food-security screening improves diabetes prevention; and investigate high-residual counties, including those in the northern Plains, with local data.
+
+## Future directions
+
+Weight counties by the precision of their estimates; replace the model-based outcomes with direct measures (e.g., Medicare claims or mortality) to avoid built-in correlation; add the U.S. Department of Agriculture (USDA) Food Environment Atlas to test food access directly; and use spatial regression models to account for the residual clustering seen in \autoref{fig:fig-map}.
+
+# References {.unnumbered}
+
+\footnotesize
+\setlength{\parskip}{1pt}
+\setlength{\parindent}{-0.4in}
+\setlength{\leftskip}{0.4in}
+
+Braveman, P., & Gottlieb, L. (2014). The social determinants of health: It's time to consider the causes of the causes. *Public Health Reports, 129*(Suppl 2), 19–31. <https://doi.org/10.1177/00333549141291S206>
+
+Centers for Disease Control and Prevention. (2025a). *PLACES: County data (GIS friendly format), 2025 release* [Data set]. <https://catalog.data.gov/dataset/places-county-data-gis-friendly-format-2025-release-ddbcc>
+
+Centers for Disease Control and Prevention. (2025b). *PLACES: Methodology*. <https://www.cdc.gov/places/methodology/index.html>
+
+Greenlund, K. J., Lu, H., Wang, Y., Matthews, K. A., LeClercq, J. M., Lee, B., & Carlson, S. A. (2022). PLACES: Local data for better health. *Preventing Chronic Disease, 19*, Article 210459. <https://doi.org/10.5888/pcd19.210459>
+
+Liaw, A., & Wiener, M. (2002). Classification and regression by randomForest. *R News, 2*(3), 18–22.
+
+Moran, P. A. P. (1950). Notes on continuous stochastic phenomena. *Biometrika, 37*(1/2), 17–23. <https://doi.org/10.2307/2332142>
+
+National Centers for Environmental Information. (2026). *NOAA monthly U.S. climate divisional database (nClimDiv), county data* [Data set]. <https://www.ncei.noaa.gov/pub/data/cirs/climdiv/>
+
+Office of Management and Budget. (2023). *Revised delineations of metropolitan statistical areas, micropolitan statistical areas, and combined statistical areas, and guidance on uses of the delineations of these areas* (OMB Bulletin No. 23-01). Census Bureau delineation file, July 2023.
+
+R Core Team. (`r R.version$year`). *R: A language and environment for statistical computing* (Version `r paste(R.version$major, R.version$minor, sep = ".")`) [Computer software]. R Foundation for Statistical Computing. <https://www.R-project.org/>
+
+Robinson, W. S. (1950). Ecological correlations and the behavior of individuals. *American Sociological Review, 15*(3), 351–357. <https://doi.org/10.2307/2087176>
+
+Seligman, H. K., Laraia, B. A., & Kushel, M. B. (2010). Food insecurity is associated with chronic disease among low-income NHANES participants. *Journal of Nutrition, 140*(2), 304–310. <https://doi.org/10.3945/jn.109.112573>
+
+U.S. Bureau of Labor Statistics. (2026). *Local Area Unemployment Statistics: County data, 2025 annual averages and last 14 months* [Data set]. <https://www.bls.gov/lau/>
+
+U.S. Census Bureau. (2025a). *American Community Survey 2020–2024 5-year estimates* [Data set]. <https://www2.census.gov/programs-surveys/acs/>
+
+U.S. Census Bureau. (2025b). *Small Area Health Insurance Estimates, 2024* [Data set]. <https://www2.census.gov/programs-surveys/sahie/>
+
+U.S. Census Bureau. (2025c). *Small Area Income and Poverty Estimates, 2024* [Data set]. <https://www2.census.gov/programs-surveys/saipe/>
+
+U.S. Census Bureau. (2026). *County population by characteristics, Vintage 2025* [Data set]. <https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/counties/asrh/>
+
+Wickham, H., Averick, M., Bryan, J., Chang, W., McGowan, L. D., François, R., Grolemund, G., Hayes, A., Henry, L., Hester, J., Kuhn, M., Pedersen, T. L., Miller, E., Bache, S. M., Müller, K., Ooms, J., Robinson, D., Seidel, D. P., Spinu, V., . . . Yutani, H. (2019). Welcome to the tidyverse. *Journal of Open Source Software, 4*(43), 1686. <https://doi.org/10.21105/joss.01686>
+
+Zeileis, A., Köll, S., & Graham, N. (2020). Various versatile variances: An object-oriented implementation of clustered covariances in R. *Journal of Statistical Software, 95*(1), 1–36. <https://doi.org/10.18637/jss.v095.i01>
+
+Zhang, X., Holt, J. B., Lu, H., Wheaton, A. G., Ford, E. S., Greenlund, K. J., & Croft, J. B. (2014). Multilevel regression and poststratification for small-area estimation of population health outcomes: A case study of chronic obstructive pulmonary disease prevalence using the Behavioral Risk Factor Surveillance System. *American Journal of Epidemiology, 179*(8), 1025–1033. <https://doi.org/10.1093/aje/kwu018>
+
+Zhang, X., Holt, J. B., Yun, S., Lu, H., Greenlund, K. J., & Croft, J. B. (2015). Validation of multilevel regression and poststratification methodology for small area estimation of health indicators from the Behavioral Risk Factor Surveillance System. *American Journal of Epidemiology, 182*(2), 127–137. <https://doi.org/10.1093/aje/kwv002>

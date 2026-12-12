@@ -1,0 +1,18 @@
+file,url,downloaded,bytes,md5
+data/raw/source_files/acs2024-b19013.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b19013.dat,2026-12-02,17917916,0e38454e8d45ba381814a018136de667
+data/raw/source_files/acs2024-b19301.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b19301.dat,2026-12-02,17123907,4c2abd9fb5347b299157aca863fdd4df
+data/raw/source_files/acs2024-b25077.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b25077.dat,2026-12-02,18496426,b94d6ff6b1b1d520a982cf5f439056c9
+data/raw/source_files/acs2024-b25064.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b25064.dat,2026-12-02,17272062,f3ad47985e5978c6b949416c93eb92a1
+data/raw/source_files/acs2024-b08013.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b08013.dat,2026-12-02,15207821,148158d303fdd438ef356b5c0f122f12
+data/raw/source_files/acs2024-b08303.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b08303.dat,2026-12-02,64154309,82c3055705fbd6494e01a0e91227fc09
+data/raw/source_files/acs2024-b15003.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b15003.dat,2026-12-02,92292840,f2774f46cd67ad25204ccb0ee88f4d85
+data/raw/source_files/acs2024-b25003.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b25003.dat,2026-12-02,26901770,aa87c55484e638ee697a96256631eaf6
+data/raw/source_files/acs2024-b28002.dat,https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b28002.dat,2026-12-02,58063218,63830b7599f4ab568c504b079983d85e
+data/raw/source_files/est24all.txt,https://www2.census.gov/programs-surveys/saipe/datasets/2024/2024-state-and-county/est24all.txt,2026-12-02,846940,64c9d4d6a4887351c4e5a59dcddd166d
+data/raw/source_files/sahie-2024-csv.zip,https://www2.census.gov/programs-surveys/sahie/datasets/time-series/estimates-acs/sahie-2024-csv.zip,2026-12-02,13653790,b2f7583a227391099068714f020f85b0
+data/raw/source_files/cc-est2025-agesex-all.csv,https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/counties/asrh/cc-est2025-agesex-all.csv,2026-12-02,10180530,1ee4997a401e3a0896f3901637711ec2
+data/raw/source_files/list1_2023.xlsx,https://www2.census.gov/programs-surveys/metro-micro/geographies/reference-files/2023/delineation-files/list1_2023.xlsx,2026-12-02,143798,5f280239901a01cc1428451045650fc8
+data/raw/laucnty25.xlsx,https://www.bls.gov/lau/laucnty25.xlsx (saved by hand),2026-11-21,232766,cb89cbb133ad4641b48a412365e59c25
+data/raw/laucntycur14.zip,https://www.bls.gov/web/metro/laucntycur14.zip (saved by hand),2026-11-21,2583550,952d469ddd5d67849f1079b7ab5787a8
+data/raw/source_files/climdiv-tmpccy-v1.0.0-20261105,https://www.ncei.noaa.gov/pub/data/cirs/climdiv/climdiv-tmpccy-v1.0.0-20261105,2026-12-02,40923036,9a6359a0ed96f84cf49a38d204e980a8
+data/raw/source_files/climdiv-pcpncy-v1.0.0-20261105,https://www.ncei.noaa.gov/pub/data/cirs/climdiv/climdiv-pcpncy-v1.0.0-20261105,2026-12-02,40923036,06fdff882c65435ad75725c34a81081d
